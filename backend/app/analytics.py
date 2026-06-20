@@ -20,20 +20,38 @@ from .models import (
 
 def calculate_daily_stats(video_df: pd.DataFrame) -> List[DailyStats]:
     daily_stats = []
+    if video_df is None or video_df.empty:
+        return daily_stats
+    required_cols = {"date", "views", "likes", "comments"}
+    if not required_cols.issubset(video_df.columns):
+        return daily_stats
     for _, row in video_df.iterrows():
-        daily_stats.append(DailyStats(
-            date=str(row["date"]),
-            views=int(row["views"]),
-            likes=int(row["likes"]),
-            comments=int(row["comments"]),
-        ))
+        try:
+            daily_stats.append(DailyStats(
+                date=str(row["date"]),
+                views=int(row["views"]) if pd.notna(row["views"]) else 0,
+                likes=int(row["likes"]) if pd.notna(row["likes"]) else 0,
+                comments=int(row["comments"]) if pd.notna(row["comments"]) else 0,
+            ))
+        except (ValueError, TypeError):
+            continue
     return daily_stats
 
 
 def calculate_retention_rates(video_df: pd.DataFrame, window: int = 7) -> List[RetentionRate]:
     rates = []
-    views = video_df["views"].values.astype(float)
-    dates = video_df["date"].values
+    if video_df is None or video_df.empty:
+        return rates
+    required_cols = {"date", "views"}
+    if not required_cols.issubset(video_df.columns):
+        return rates
+
+    try:
+        views_series = video_df["views"].fillna(0)
+        views = views_series.values.astype(float)
+        dates = video_df["date"].values
+    except (ValueError, TypeError):
+        return rates
 
     for i in range(len(views)):
         if i < window:
@@ -48,9 +66,14 @@ def calculate_retention_rates(video_df: pd.DataFrame, window: int = 7) -> List[R
             current = window_views[-1]
             if baseline > 0:
                 rate = round((current / baseline) * 100, 2)
-            else:
+            elif current == 0:
                 rate = 100.0
+            else:
+                rate = round(current * 100, 2)
         else:
+            rate = 100.0
+
+        if not np.isfinite(rate):
             rate = 100.0
 
         if rate >= 100:
@@ -64,7 +87,7 @@ def calculate_retention_rates(video_df: pd.DataFrame, window: int = 7) -> List[R
 
         rates.append(RetentionRate(
             date=str(dates[i]),
-            rate=rate,
+            rate=float(rate),
             description=description,
         ))
 
@@ -72,36 +95,69 @@ def calculate_retention_rates(video_df: pd.DataFrame, window: int = 7) -> List[R
 
 
 def calculate_engagement_metrics(video_df: pd.DataFrame) -> Tuple[int, int, int, float]:
-    total_views = int(video_df["views"].sum())
-    total_likes = int(video_df["likes"].sum())
-    total_comments = int(video_df["comments"].sum())
+    if video_df is None or video_df.empty:
+        return 0, 0, 0, 0.0
+    required_cols = {"views", "likes", "comments"}
+    if not required_cols.issubset(video_df.columns):
+        return 0, 0, 0, 0.0
+
+    try:
+        total_views = int(video_df["views"].fillna(0).sum())
+        total_likes = int(video_df["likes"].fillna(0).sum())
+        total_comments = int(video_df["comments"].fillna(0).sum())
+    except (ValueError, TypeError):
+        return 0, 0, 0, 0.0
 
     if total_views > 0:
         avg_engagement = round(((total_likes + total_comments) / total_views) * 100, 2)
     else:
         avg_engagement = 0.0
 
-    return total_views, total_likes, total_comments, avg_engagement
+    if not np.isfinite(avg_engagement):
+        avg_engagement = 0.0
+
+    return total_views, total_likes, total_comments, float(avg_engagement)
 
 
 def calculate_fan_profile(age_df: pd.DataFrame, region_df: pd.DataFrame) -> FanProfile:
     age_distribution = []
-    for _, row in age_df.iterrows():
-        age_distribution.append(AgeDistribution(
-            age_range=str(row["age_range"]),
-            count=int(row["count"]),
-            percentage=float(row["percentage"]),
-        ))
+    required_age_cols = {"age_range", "count", "percentage"}
+    if age_df is not None and not age_df.empty and required_age_cols.issubset(age_df.columns):
+        for _, row in age_df.iterrows():
+            try:
+                count_val = int(row["count"]) if pd.notna(row["count"]) else 0
+                pct_val = float(row["percentage"]) if pd.notna(row["percentage"]) else 0.0
+                if not np.isfinite(pct_val):
+                    pct_val = 0.0
+                age_distribution.append(AgeDistribution(
+                    age_range=str(row["age_range"]),
+                    count=count_val,
+                    percentage=pct_val,
+                ))
+            except (ValueError, TypeError):
+                continue
 
     region_distribution = []
-    for _, row in region_df.iterrows():
-        region_distribution.append(RegionData(
-            region=str(row["region"]),
-            count=int(row["count"]),
-            percentage=float(row["percentage"]),
-        ))
+    required_region_cols = {"region", "count", "percentage"}
+    if region_df is not None and not region_df.empty and required_region_cols.issubset(region_df.columns):
+        for _, row in region_df.iterrows():
+            try:
+                count_val = int(row["count"]) if pd.notna(row["count"]) else 0
+                pct_val = float(row["percentage"]) if pd.notna(row["percentage"]) else 0.0
+                if not np.isfinite(pct_val):
+                    pct_val = 0.0
+                region_distribution.append(RegionData(
+                    region=str(row["region"]),
+                    count=count_val,
+                    percentage=pct_val,
+                ))
+            except (ValueError, TypeError):
+                continue
 
-    heatmap_data = _build_heatmap_matrix(age_df, region_df)
+    try:
+        heatmap_data = _build_heatmap_matrix(age_df, region_df)
+    except Exception:
+        heatmap_data = []
 
     return FanProfile(
         age_distribution=age_distribution,
@@ -111,22 +167,47 @@ def calculate_fan_profile(age_df: pd.DataFrame, region_df: pd.DataFrame) -> FanP
 
 
 def _build_heatmap_matrix(age_df: pd.DataFrame, region_df: pd.DataFrame) -> List[List]:
-    age_ranges = age_df["age_range"].tolist()
-    regions = region_df["region"].tolist()
+    if age_df is None or age_df.empty or region_df is None or region_df.empty:
+        return []
+    if "age_range" not in age_df.columns or "percentage" not in age_df.columns:
+        return []
+    if "region" not in region_df.columns or "percentage" not in region_df.columns:
+        return []
 
-    age_percentages = age_df.set_index("age_range")["percentage"].to_dict()
-    region_percentages = region_df.set_index("region")["percentage"].to_dict()
+    try:
+        age_ranges = age_df["age_range"].tolist()
+        regions = region_df["region"].tolist()
+
+        age_percentages = age_df.fillna(0).set_index("age_range")["percentage"].to_dict()
+        region_percentages = region_df.fillna(0).set_index("region")["percentage"].to_dict()
+    except (ValueError, TypeError, KeyError):
+        return []
 
     np.random.seed(42)
     heatmap_data = []
 
     for region_idx, region in enumerate(regions):
         region_weight = region_percentages.get(region, 0)
+        try:
+            region_weight = float(region_weight)
+            if not np.isfinite(region_weight):
+                region_weight = 0.0
+        except (ValueError, TypeError):
+            region_weight = 0.0
+
         for age_idx, age_range in enumerate(age_ranges):
             age_weight = age_percentages.get(age_range, 0)
+            try:
+                age_weight = float(age_weight)
+                if not np.isfinite(age_weight):
+                    age_weight = 0.0
+            except (ValueError, TypeError):
+                age_weight = 0.0
+
             base_value = (region_weight * age_weight) / 100.0
             noise = np.random.normal(0, 0.3)
-            value = round(max(0, base_value + noise), 2)
+            raw_value = base_value + noise
+            value = round(max(0.0, raw_value if np.isfinite(raw_value) else 0.0), 2)
 
             heatmap_data.append([age_idx, region_idx, value])
 
@@ -135,19 +216,30 @@ def _build_heatmap_matrix(age_df: pd.DataFrame, region_df: pd.DataFrame) -> List
 
 def build_video_stats(video_list_df: pd.DataFrame) -> List[VideoStats]:
     videos = []
-    for _, row in video_list_df.iterrows():
-        videos.append(VideoStats(
-            video_id=str(row["video_id"]),
-            title=str(row["title"]),
-            publish_date=str(row["publish_date"]),
-            views=int(row["views"]),
-            likes=int(row["likes"]),
-            comments=int(row["comments"]),
-        ))
+    if video_list_df is None or video_list_df.empty:
+        return videos
+    required_cols = {"video_id", "title", "publish_date", "views", "likes", "comments"}
+    if not required_cols.issubset(video_list_df.columns):
+        return videos
+
+    for _, row in video_list_df.head(5).iterrows():
+        try:
+            videos.append(VideoStats(
+                video_id=str(row["video_id"]),
+                title=str(row["title"]),
+                publish_date=str(row["publish_date"]),
+                views=int(row["views"]) if pd.notna(row["views"]) else 0,
+                likes=int(row["likes"]) if pd.notna(row["likes"]) else 0,
+                comments=int(row["comments"]) if pd.notna(row["comments"]) else 0,
+            ))
+        except (ValueError, TypeError):
+            continue
     return videos
 
 
 def get_full_analytics(creator_id: str, days: int = 30) -> AnalyticsResponse:
+    from datetime import datetime, timedelta
+
     video_df = generate_mock_video_data(creator_id, days)
     video_list_df = generate_mock_video_list(creator_id)
     age_df = generate_mock_fan_age_data(creator_id)
@@ -157,13 +249,29 @@ def get_full_analytics(creator_id: str, days: int = 30) -> AnalyticsResponse:
     retention_rates = calculate_retention_rates(video_df)
     total_views, total_likes, total_comments, avg_engagement = calculate_engagement_metrics(video_df)
     fan_profile = calculate_fan_profile(age_df, region_df)
-    top_videos = build_video_stats(video_list_df.head(5))
+    top_videos = build_video_stats(video_list_df)
+
+    end_date = datetime.now().date()
+    start_date = end_date - timedelta(days=days - 1)
+
+    try:
+        if video_df is not None and not video_df.empty and "date" in video_df.columns:
+            start_date = str(video_df["date"].iloc[0])
+            end_date = str(video_df["date"].iloc[-1])
+    except (IndexError, KeyError, ValueError):
+        start_date = start_date.strftime("%Y-%m-%d")
+        end_date = end_date.strftime("%Y-%m-%d")
+
+    if not isinstance(start_date, str):
+        start_date = start_date.strftime("%Y-%m-%d")
+    if not isinstance(end_date, str):
+        end_date = end_date.strftime("%Y-%m-%d")
 
     return AnalyticsResponse(
         creator_id=creator_id,
         period_days=days,
-        start_date=str(video_df["date"].iloc[0]),
-        end_date=str(video_df["date"].iloc[-1]),
+        start_date=start_date,
+        end_date=end_date,
         daily_stats=daily_stats,
         total_views=total_views,
         total_likes=total_likes,

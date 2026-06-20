@@ -29,13 +29,16 @@
     <div v-if="error" class="error-banner">
       {{ error }}
     </div>
+    <div v-if="componentError" class="warn-banner">
+      {{ componentError }}
+    </div>
 
     <main v-if="analyticsData && !loading" class="main-content">
       <section class="stats-section">
-        <StatsCard title="总播放量" :value="analyticsData.total_views" icon="▶" color="#1890ff" />
-        <StatsCard title="总点赞量" :value="analyticsData.total_likes" icon="♥" color="#ff4d4f" />
-        <StatsCard title="总评论量" :value="analyticsData.total_comments" icon="💬" color="#52c41a" />
-        <StatsCard title="平均互动率" :value="analyticsData.avg_engagement_rate + '%'" icon="📊" color="#faad14" />
+        <StatsCard title="总播放量" :value="safeTotalViews" icon="▶" color="#1890ff" />
+        <StatsCard title="总点赞量" :value="safeTotalLikes" icon="♥" color="#ff4d4f" />
+        <StatsCard title="总评论量" :value="safeTotalComments" icon="💬" color="#52c41a" />
+        <StatsCard title="平均互动率" :value="safeAvgEngagement + '%'" icon="📊" color="#faad14" />
       </section>
 
       <section class="charts-section">
@@ -44,7 +47,11 @@
             <h2 class="card-title">播放趋势分析</h2>
           </div>
           <div class="card-body">
-            <PlayTrendChart :daily-stats="analyticsData.daily_stats" />
+            <div v-if="safeDailyStats.length === 0" class="empty-state">
+              <div class="empty-icon">📭</div>
+              <p>暂无播放数据，发布第一条视频后即可查看趋势</p>
+            </div>
+            <PlayTrendChart v-else :daily-stats="safeDailyStats" />
           </div>
         </div>
 
@@ -54,7 +61,11 @@
               <h2 class="card-title">每日留存率趋势</h2>
             </div>
             <div class="card-body">
-              <RetentionChart :retention-rates="analyticsData.retention_rates" />
+              <div v-if="safeRetentionRates.length === 0" class="empty-state">
+                <div class="empty-icon">📊</div>
+                <p>暂无留存率数据</p>
+              </div>
+              <RetentionChart v-else :retention-rates="safeRetentionRates" />
             </div>
           </div>
 
@@ -63,7 +74,11 @@
               <h2 class="card-title">粉丝年龄分布</h2>
             </div>
             <div class="card-body">
-              <AgePieChart :age-data="analyticsData.fan_profile.age_distribution" />
+              <div v-if="safeAgeData.length === 0" class="empty-state">
+                <div class="empty-icon">👥</div>
+                <p>暂无粉丝数据</p>
+              </div>
+              <AgePieChart v-else :age-data="safeAgeData" />
             </div>
           </div>
         </div>
@@ -73,7 +88,11 @@
             <h2 class="card-title">粉丝画像热力图（地域 × 年龄）</h2>
           </div>
           <div class="card-body">
-            <FanHeatmap :fan-profile="analyticsData.fan_profile" />
+            <div v-if="safeFanProfile.heatmap_data.length === 0 || safeFanProfile.age_distribution.length === 0" class="empty-state">
+              <div class="empty-icon">🗺️</div>
+              <p>暂无粉丝画像数据，积累粉丝后可查看地域×年龄热力图</p>
+            </div>
+            <FanHeatmap v-else :fan-profile="safeFanProfile" />
           </div>
         </div>
 
@@ -82,7 +101,11 @@
             <h2 class="card-title">热门视频 Top 5</h2>
           </div>
           <div class="card-body">
-            <VideoList :videos="analyticsData.top_videos" />
+            <div v-if="safeTopVideos.length === 0" class="empty-state">
+              <div class="empty-icon">🎬</div>
+              <p>还没有发布视频，快去创作吧！</p>
+            </div>
+            <VideoList v-else :videos="safeTopVideos" />
           </div>
         </div>
       </section>
@@ -122,12 +145,59 @@ export default {
       loading: false,
       analyticsData: null,
       error: null,
+      componentError: null,
     }
+  },
+  errorCaptured(err, vm, info) {
+    console.error('子组件渲染错误:', err, info)
+    this.componentError = '部分图表渲染失败，请刷新页面重试'
+    return false
   },
   computed: {
     dateRange() {
       if (!this.analyticsData) return ''
-      return `${this.analyticsData.start_date} 至 ${this.analyticsData.end_date}`
+      const start = this.analyticsData.start_date || ''
+      const end = this.analyticsData.end_date || ''
+      return `${start} 至 ${end}`
+    },
+    safeDailyStats() {
+      return (this.analyticsData && this.analyticsData.daily_stats) || []
+    },
+    safeRetentionRates() {
+      return (this.analyticsData && this.analyticsData.retention_rates) || []
+    },
+    safeFanProfile() {
+      if (!this.analyticsData || !this.analyticsData.fan_profile) {
+        return {
+          age_distribution: [],
+          region_distribution: [],
+          heatmap_data: [],
+        }
+      }
+      return {
+        age_distribution: this.analyticsData.fan_profile.age_distribution || [],
+        region_distribution: this.analyticsData.fan_profile.region_distribution || [],
+        heatmap_data: this.analyticsData.fan_profile.heatmap_data || [],
+      }
+    },
+    safeAgeData() {
+      return this.safeFanProfile.age_distribution
+    },
+    safeTopVideos() {
+      return (this.analyticsData && this.analyticsData.top_videos) || []
+    },
+    safeTotalViews() {
+      return Number(this.analyticsData?.total_views) || 0
+    },
+    safeTotalLikes() {
+      return Number(this.analyticsData?.total_likes) || 0
+    },
+    safeTotalComments() {
+      return Number(this.analyticsData?.total_comments) || 0
+    },
+    safeAvgEngagement() {
+      const v = Number(this.analyticsData?.avg_engagement_rate)
+      return Number.isFinite(v) ? v : 0
     },
   },
   mounted() {
@@ -141,10 +211,24 @@ export default {
       }
       this.loading = true
       this.error = null
+      this.componentError = null
+      this.analyticsData = null
       try {
-        this.analyticsData = await getCreatorAnalytics(this.creatorId, this.days)
+        const data = await getCreatorAnalytics(this.creatorId, this.days)
+        if (data && typeof data === 'object') {
+          this.analyticsData = data
+        } else {
+          this.error = '后端返回数据格式异常'
+          this.analyticsData = this._buildEmptyData()
+        }
       } catch (e) {
-        this.error = '加载数据失败，请检查后端服务是否正常运行'
+        console.error('请求失败:', e)
+        if (e.response && e.response.status === 400) {
+          this.error = e.response.data?.detail || '请求参数错误'
+        } else {
+          this.error = '加载数据失败，请检查后端服务是否正常运行'
+        }
+        this.analyticsData = this._buildEmptyData()
       } finally {
         this.loading = false
       }
@@ -152,6 +236,30 @@ export default {
     handleSearch() {
       this.creatorId = this.inputCreatorId.trim()
       this.fetchAnalytics()
+    },
+    _buildEmptyData() {
+      const today = new Date()
+      const start = new Date()
+      start.setDate(today.getDate() - (this.days - 1))
+      const fmt = (d) => d.toISOString().slice(0, 10)
+      return {
+        creator_id: this.creatorId,
+        period_days: this.days,
+        start_date: fmt(start),
+        end_date: fmt(today),
+        daily_stats: [],
+        total_views: 0,
+        total_likes: 0,
+        total_comments: 0,
+        avg_engagement_rate: 0,
+        retention_rates: [],
+        fan_profile: {
+          age_distribution: [],
+          region_distribution: [],
+          heatmap_data: [],
+        },
+        top_videos: [],
+      }
     },
   },
 }
@@ -246,6 +354,39 @@ export default {
   color: #ff4d4f;
   border-radius: 8px;
   margin-bottom: 24px;
+}
+
+.warn-banner {
+  padding: 16px 24px;
+  background: #fffbe6;
+  border: 1px solid #ffe58f;
+  color: #d48806;
+  border-radius: 8px;
+  margin-bottom: 24px;
+}
+
+.empty-state {
+  width: 100%;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #999;
+  background: #fafafa;
+  border-radius: 8px;
+  border: 1px dashed #e0e0e0;
+}
+
+.empty-icon {
+  font-size: 56px;
+  margin-bottom: 16px;
+  opacity: 0.5;
+}
+
+.empty-state p {
+  font-size: 15px;
+  margin: 0;
 }
 
 .stats-section {

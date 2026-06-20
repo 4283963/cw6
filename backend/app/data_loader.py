@@ -4,6 +4,17 @@ from datetime import datetime, timedelta
 import random
 
 
+NEW_USER_PREFIXES = ("new_", "fresh_", "test_", "empty_")
+ZERO_USER_IDS = {"0", "nil", "null", "none", "zero"}
+
+
+def _is_new_creator(creator_id: str) -> bool:
+    cid = (creator_id or "").strip().lower()
+    if not cid or cid in ZERO_USER_IDS:
+        return True
+    return any(cid.startswith(p) for p in NEW_USER_PREFIXES)
+
+
 def generate_mock_video_data(creator_id: str, days: int = 30) -> pd.DataFrame:
     end_date = datetime.now().date()
     start_date = end_date - timedelta(days=days - 1)
@@ -11,7 +22,19 @@ def generate_mock_video_data(creator_id: str, days: int = 30) -> pd.DataFrame:
 
     np.random.seed(hash(creator_id) % 2**32)
 
+    is_new = _is_new_creator(creator_id)
     data = []
+
+    if is_new:
+        for d in date_range:
+            data.append({
+                "date": d.strftime("%Y-%m-%d"),
+                "views": 0,
+                "likes": 0,
+                "comments": 0,
+            })
+        return pd.DataFrame(data)
+
     base_views = np.random.randint(5000, 50000)
 
     for i, d in enumerate(date_range):
@@ -35,6 +58,11 @@ def generate_mock_video_data(creator_id: str, days: int = 30) -> pd.DataFrame:
 def generate_mock_video_list(creator_id: str, count: int = 10) -> pd.DataFrame:
     end_date = datetime.now().date()
     np.random.seed(hash(creator_id + "_videos") % 2**32)
+
+    columns = ["video_id", "title", "publish_date", "views", "likes", "comments"]
+
+    if _is_new_creator(creator_id) or count <= 0:
+        return pd.DataFrame(columns=columns)
 
     video_titles = [
         "每日分享 #生活vlog",
@@ -75,17 +103,26 @@ def generate_mock_fan_age_data(creator_id: str, total_fans: int = 10000) -> pd.D
     np.random.seed(hash(creator_id + "_age") % 2**32)
 
     age_ranges = ["<18", "18-24", "25-34", "35-44", "45-54", "55+"]
-    weights = [0.08, 0.35, 0.30, 0.15, 0.08, 0.04]
-
-    samples = np.random.choice(age_ranges, size=total_fans, p=weights)
-    df = pd.DataFrame({"age_range": samples})
-
-    counts = df["age_range"].value_counts().reindex(age_ranges).fillna(0).astype(int)
     result = pd.DataFrame({
         "age_range": age_ranges,
-        "count": counts.values,
+        "count": [0] * len(age_ranges),
     })
-    result["percentage"] = (result["count"] / result["count"].sum() * 100).round(2)
+
+    is_new = _is_new_creator(creator_id) or total_fans <= 0
+
+    if not is_new:
+        weights = [0.08, 0.35, 0.30, 0.15, 0.08, 0.04]
+        samples = np.random.choice(age_ranges, size=total_fans, p=weights)
+        df = pd.DataFrame({"age_range": samples})
+        counts = df["age_range"].value_counts().reindex(age_ranges).fillna(0).astype(int)
+        result["count"] = counts.values
+
+    total_count = int(result["count"].sum())
+    if total_count > 0:
+        result["percentage"] = (result["count"] / total_count * 100).round(2)
+    else:
+        result["percentage"] = 0.0
+
     return result
 
 
@@ -98,20 +135,30 @@ def generate_mock_fan_region_data(creator_id: str, total_fans: int = 10000) -> p
         "青岛", "厦门", "合肥", "福州", "济南", "大连",
     ]
 
-    weights = np.array([
-        0.12, 0.11, 0.09, 0.08, 0.07, 0.06, 0.05,
-        0.05, 0.045, 0.045, 0.04, 0.04, 0.035, 0.035,
-        0.03, 0.03, 0.025, 0.025, 0.025, 0.025,
-    ])
-    weights = weights / weights.sum()
-
-    samples = np.random.choice(regions, size=total_fans, p=weights)
-    df = pd.DataFrame({"region": samples})
-
-    counts = df["region"].value_counts().reindex(regions).fillna(0).astype(int)
     result = pd.DataFrame({
         "region": regions,
-        "count": counts.values,
+        "count": [0] * len(regions),
     })
-    result["percentage"] = (result["count"] / result["count"].sum() * 100).round(2)
+
+    is_new = _is_new_creator(creator_id) or total_fans <= 0
+
+    if not is_new:
+        weights = np.array([
+            0.12, 0.11, 0.09, 0.08, 0.07, 0.06, 0.05,
+            0.05, 0.045, 0.045, 0.04, 0.04, 0.035, 0.035,
+            0.03, 0.03, 0.025, 0.025, 0.025, 0.025,
+        ])
+        weights = weights / weights.sum()
+
+        samples = np.random.choice(regions, size=total_fans, p=weights)
+        df = pd.DataFrame({"region": samples})
+        counts = df["region"].value_counts().reindex(regions).fillna(0).astype(int)
+        result["count"] = counts.values
+
+    total_count = int(result["count"].sum())
+    if total_count > 0:
+        result["percentage"] = (result["count"] / total_count * 100).round(2)
+    else:
+        result["percentage"] = 0.0
+
     return result.sort_values("count", ascending=False).reset_index(drop=True)

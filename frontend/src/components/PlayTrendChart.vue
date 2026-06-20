@@ -47,18 +47,44 @@ export default {
       }
     },
     updateChart() {
-      if (!this.chart || !this.dailyStats.length) return
+      if (!this.chart) return
+      if (!Array.isArray(this.dailyStats) || this.dailyStats.length === 0) {
+        this.chart.clear()
+        return
+      }
 
-      const dates = this.dailyStats.map((d) => d.date.slice(5))
-      const views = this.dailyStats.map((d) => d.views)
-      const likes = this.dailyStats.map((d) => d.likes)
-      const comments = this.dailyStats.map((d) => d.comments)
+      const validStats = this.dailyStats.filter(
+        (d) => d && d.date && Number.isFinite(d.views)
+      )
+      if (validStats.length === 0) {
+        this.chart.clear()
+        return
+      }
+
+      const dates = validStats.map((d) => String(d.date).slice(5))
+      const views = validStats.map((d) => Number(d.views) || 0)
+      const likes = validStats.map((d) => (Number.isFinite(d.likes) ? Number(d.likes) : 0))
+      const comments = validStats.map((d) => (Number.isFinite(d.comments) ? Number(d.comments) : 0))
+
+      const maxViews = Math.max(...views, 1)
 
       const option = {
         tooltip: {
           trigger: 'axis',
           axisPointer: {
             type: 'cross',
+          },
+          formatter: (params) => {
+            if (!params || !params.length) return ''
+            const rows = params
+              .filter((p) => Number.isFinite(p.value))
+              .map((p) => {
+                const v = p.value
+                const fmt = v >= 10000 ? (v / 10000).toFixed(1) + '万' : v.toLocaleString()
+                return `${p.marker}${p.seriesName}: ${fmt}`
+              })
+            const name = params[0]?.name || ''
+            return `${name}<br/>${rows.join('<br/>')}`
           },
         },
         legend: {
@@ -86,10 +112,12 @@ export default {
             type: 'value',
             name: '播放量',
             position: 'left',
+            min: 0,
             axisLabel: {
               formatter: (value) => {
+                if (!Number.isFinite(value)) return '0'
                 if (value >= 10000) return (value / 10000).toFixed(1) + '万'
-                return value
+                return String(value)
               },
             },
           },
@@ -97,10 +125,12 @@ export default {
             type: 'value',
             name: '互动量',
             position: 'right',
+            min: 0,
             axisLabel: {
               formatter: (value) => {
+                if (!Number.isFinite(value)) return '0'
                 if (value >= 10000) return (value / 10000).toFixed(1) + '万'
-                return value
+                return String(value)
               },
             },
           },
@@ -163,7 +193,12 @@ export default {
         ],
       }
 
-      this.chart.setOption(option, true)
+      try {
+        this.chart.setOption(option, true)
+      } catch (e) {
+        console.error('PlayTrendChart render error:', e)
+        this.chart.clear()
+      }
     },
   },
 }

@@ -47,23 +47,41 @@ export default {
       }
     },
     updateChart() {
-      if (!this.chart || !this.ageData.length) return
+      if (!this.chart) return
+      if (!Array.isArray(this.ageData) || this.ageData.length === 0) {
+        this.chart.clear()
+        return
+      }
 
       const colors = ['#667eea', '#764ba2', '#f093fb', '#f5576c', '#fa709a', '#fee140']
 
-      const pieData = this.ageData.map((item, index) => ({
-        value: item.count,
-        name: item.age_range,
-        percentage: item.percentage,
-        itemStyle: {
-          color: colors[index % colors.length],
-        },
-      }))
+      const pieData = this.ageData
+        .filter((item) => item && Number.isFinite(item.count) && item.age_range)
+        .map((item, index) => ({
+          value: Number(item.count) || 0,
+          name: String(item.age_range),
+          percentage: Number.isFinite(item.percentage) ? Number(item.percentage) : 0,
+          itemStyle: {
+            color: colors[index % colors.length],
+          },
+        }))
+
+      const totalCount = pieData.reduce((sum, i) => sum + i.value, 0)
+      if (totalCount <= 0) {
+        this.chart.clear()
+        return
+      }
 
       const option = {
         tooltip: {
           trigger: 'item',
-          formatter: '{b}: {c}人 ({d}%)',
+          formatter: (params) => {
+            if (!params || !params.data) return ''
+            const name = params.data.name || ''
+            const value = params.data.value || 0
+            const pct = Number.isFinite(params.percent) ? params.percent : 0
+            return `${name}: ${value}人 (${pct.toFixed(1)}%)`
+          },
         },
         legend: {
           orient: 'vertical',
@@ -84,7 +102,11 @@ export default {
             },
             label: {
               show: true,
-              formatter: '{b}\n{d}%',
+              formatter: (p) => {
+                if (!p || !p.data) return ''
+                const pct = Number.isFinite(p.percent) ? p.percent.toFixed(1) : '0'
+                return `${p.data.name || ''}\n${pct}%`
+              },
               fontSize: 12,
             },
             emphasis: {
@@ -102,7 +124,12 @@ export default {
         ],
       }
 
-      this.chart.setOption(option, true)
+      try {
+        this.chart.setOption(option, true)
+      } catch (e) {
+        console.error('AgePieChart render error:', e)
+        this.chart.clear()
+      }
     },
   },
 }

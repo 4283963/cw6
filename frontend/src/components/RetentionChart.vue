@@ -47,18 +47,35 @@ export default {
       }
     },
     updateChart() {
-      if (!this.chart || !this.retentionRates.length) return
+      if (!this.chart) return
+      if (!Array.isArray(this.retentionRates) || this.retentionRates.length === 0) {
+        this.chart.clear()
+        return
+      }
 
-      const dates = this.retentionRates.map((d) => d.date.slice(5))
-      const rates = this.retentionRates.map((d) => d.rate)
+      const dates = this.retentionRates
+        .map((d) => (d && d.date ? String(d.date).slice(5) : ''))
+      const rates = this.retentionRates
+        .map((d) => (d && Number.isFinite(d.rate) ? Number(d.rate) : 100.0))
 
+      if (dates.length === 0 || rates.length === 0) {
+        this.chart.clear()
+        return
+      }
+
+      const safeThis = this
       const option = {
         tooltip: {
           trigger: 'axis',
           formatter: (params) => {
+            if (!params || !params.length) return ''
             const data = params[0]
-            const item = this.retentionRates[data.dataIndex]
-            return `${data.name}<br/>留存率: ${data.value}%<br/>状态: ${item.description}`
+            if (!data || !Number.isFinite(data.dataIndex)) return ''
+            const item = safeThis.retentionRates[data.dataIndex]
+            if (!item) return ''
+            const value = Number.isFinite(data.value) ? data.value : 0
+            const desc = item.description || '—'
+            return `${data.name}<br/>留存率: ${value}%<br/>状态: ${desc}`
           },
         },
         grid: {
@@ -105,9 +122,10 @@ export default {
             },
             itemStyle: {
               color: (params) => {
-                if (params.value >= 100) return '#52c41a'
-                if (params.value >= 80) return '#faad14'
-                if (params.value >= 60) return '#fa8c16'
+                const v = Number.isFinite(params.value) ? params.value : 100
+                if (v >= 100) return '#52c41a'
+                if (v >= 80) return '#faad14'
+                if (v >= 60) return '#fa8c16'
                 return '#ff4d4f'
               },
             },
@@ -135,7 +153,12 @@ export default {
         ],
       }
 
-      this.chart.setOption(option, true)
+      try {
+        this.chart.setOption(option, true)
+      } catch (e) {
+        console.error('RetentionChart render error:', e)
+        this.chart.clear()
+      }
     },
   },
 }

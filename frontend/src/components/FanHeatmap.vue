@@ -49,16 +49,45 @@ export default {
     updateChart() {
       if (!this.chart || !this.fanProfile) return
 
-      const xData = this.fanProfile.age_distribution.map((d) => d.age_range)
-      const yData = this.fanProfile.region_distribution.slice(0, 15).map((d) => d.region)
-      const heatData = this.fanProfile.heatmap_data
+      const ageDist = Array.isArray(this.fanProfile.age_distribution) ? this.fanProfile.age_distribution : []
+      const regionDist = Array.isArray(this.fanProfile.region_distribution) ? this.fanProfile.region_distribution : []
+      const heatmapData = Array.isArray(this.fanProfile.heatmap_data) ? this.fanProfile.heatmap_data : []
+
+      if (ageDist.length === 0 || regionDist.length === 0) {
+        this.chart.clear()
+        return
+      }
+
+      const xData = ageDist.map((d) => d.age_range).filter(Boolean)
+      const yData = regionDist.slice(0, 15).map((d) => d.region).filter(Boolean)
+      const validHeatData = heatmapData.filter((item) => {
+        return Array.isArray(item) && item.length === 3
+          && Number.isFinite(item[0]) && Number.isFinite(item[1]) && Number.isFinite(item[2])
+          && item[0] >= 0 && item[0] < xData.length
+          && item[1] >= 0 && item[1] < yData.length
+      })
+
+      if (xData.length === 0 || yData.length === 0) {
+        this.chart.clear()
+        return
+      }
+
+      const maxHeatValue = validHeatData.length > 0
+        ? Math.max(...validHeatData.map((d) => d[2]), 1)
+        : 1
 
       const option = {
         tooltip: {
           position: 'top',
           formatter: (params) => {
-            const [x, y, value] = params.data
-            return `${xData[x]} × ${yData[y]}<br/>粉丝浓度指数: ${value}`
+            if (!params || !params.data) return ''
+            const data = params.data
+            if (!Array.isArray(data) || data.length < 3) return ''
+            const [x, y, value] = data
+            const xName = xData[x] || '未知'
+            const yName = yData[y] || '未知'
+            const v = Number.isFinite(value) ? Number(value).toFixed(2) : '0.00'
+            return `${xName} × ${yName}<br/>粉丝浓度指数: ${v}`
           },
         },
         grid: {
@@ -95,7 +124,7 @@ export default {
         },
         visualMap: {
           min: 0,
-          max: 3,
+          max: Math.max(maxHeatValue, 0.5),
           calculable: true,
           orient: 'horizontal',
           left: 'center',
@@ -120,11 +149,15 @@ export default {
           {
             name: '粉丝浓度',
             type: 'heatmap',
-            data: heatData,
+            data: validHeatData,
             label: {
               show: true,
               fontSize: 10,
-              formatter: (params) => params.data[2].toFixed(1),
+              formatter: (params) => {
+                if (!params || !params.data) return ''
+                const v = params.data[2]
+                return Number.isFinite(v) ? Number(v).toFixed(1) : '0'
+              },
             },
             emphasis: {
               itemStyle: {
@@ -136,7 +169,12 @@ export default {
         ],
       }
 
-      this.chart.setOption(option, true)
+      try {
+        this.chart.setOption(option, true)
+      } catch (e) {
+        console.error('FanHeatmap render error:', e)
+        this.chart.clear()
+      }
     },
   },
 }
