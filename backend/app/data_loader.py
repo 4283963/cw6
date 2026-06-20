@@ -6,6 +6,7 @@ import random
 
 NEW_USER_PREFIXES = ("new_", "fresh_", "test_", "empty_")
 ZERO_USER_IDS = {"0", "nil", "null", "none", "zero"}
+VIRAL_USER_PREFIXES = ("viral_", "hot_", "boom_")
 
 
 def _is_new_creator(creator_id: str) -> bool:
@@ -13,6 +14,11 @@ def _is_new_creator(creator_id: str) -> bool:
     if not cid or cid in ZERO_USER_IDS:
         return True
     return any(cid.startswith(p) for p in NEW_USER_PREFIXES)
+
+
+def _is_viral_creator(creator_id: str) -> bool:
+    cid = (creator_id or "").strip().lower()
+    return any(cid.startswith(p) for p in VIRAL_USER_PREFIXES)
 
 
 def generate_mock_video_data(creator_id: str, days: int = 30) -> pd.DataFrame:
@@ -37,11 +43,61 @@ def generate_mock_video_data(creator_id: str, days: int = 30) -> pd.DataFrame:
 
     base_views = np.random.randint(5000, 50000)
 
+    is_viral = _is_viral_creator(creator_id)
+    viral_spike_indices = set()
+    viral_multipliers = {}
+    if is_viral:
+        total_days = len(date_range)
+        if total_days >= 10:
+            if total_days >= 5:
+                last2_idx = total_days - 2
+                last1_idx = total_days - 1
+                forced_idx = last2_idx
+                viral_spike_indices.add(forced_idx)
+                viral_multipliers[forced_idx] = round(6.5 + np.random.random() * 3.0, 2)
+                forced_idx2 = last1_idx
+                if forced_idx2 - 1 not in viral_spike_indices:
+                    viral_spike_indices.add(forced_idx2)
+                    viral_multipliers[forced_idx2] = round(4.0 + np.random.random() * 2.0, 2)
+
+            spike_count = min(3, max(1, total_days // 8))
+            candidate_indices = list(range(max(4, total_days // 3), max(total_days - 3, max(4, total_days // 3) + 1)))
+            if len(candidate_indices) > 0:
+                spike_count = min(spike_count, len(candidate_indices))
+                chosen = np.random.choice(candidate_indices, size=spike_count, replace=False)
+                for idx in chosen:
+                    idx_int = int(idx)
+                    if idx_int - 1 in viral_spike_indices or idx_int in viral_spike_indices:
+                        continue
+                    viral_spike_indices.add(idx_int)
+                    base_mult = 4.5 + np.random.random() * 3.5
+                    viral_multipliers[idx_int] = round(base_mult, 2)
+
+    daily_raw_views = []
     for i, d in enumerate(date_range):
         trend_factor = 1 + 0.02 * i + np.random.normal(0, 0.05)
         weekend_bonus = 1.2 if d.dayofweek >= 5 else 1.0
+        daily_base = int(base_views * trend_factor * weekend_bonus * (1 + np.random.normal(0, 0.10)))
+        daily_raw_views.append(max(0, daily_base))
 
-        views = int(base_views * trend_factor * weekend_bonus * (1 + np.random.normal(0, 0.15)))
+    if is_viral and viral_spike_indices:
+        running_avg = 0
+        if len(daily_raw_views) >= 3:
+            first_n = min(5, len(daily_raw_views))
+            running_avg = max(1000, int(sum(daily_raw_views[:first_n]) / first_n))
+        baseline_daily_growth = max(running_avg * 0.10, 2500.0)
+        for idx_int in sorted(viral_spike_indices):
+            spike_mult = viral_multipliers[idx_int]
+            target_delta = int(baseline_daily_growth * spike_mult)
+            prev = daily_raw_views[idx_int - 1] if idx_int > 0 else running_avg
+            target_views = prev + target_delta + np.random.randint(0, max(1, int(target_delta * 0.15)))
+            daily_raw_views[idx_int] = max(daily_raw_views[idx_int], target_views)
+
+    for i, d in enumerate(date_range):
+        views = daily_raw_views[i]
+        if i in viral_spike_indices:
+            pass
+
         likes = int(views * np.random.uniform(0.03, 0.08))
         comments = int(likes * np.random.uniform(0.1, 0.25))
 

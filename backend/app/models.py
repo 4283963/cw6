@@ -43,6 +43,17 @@ class FanProfile(BaseModel):
     heatmap_data: List[List]
 
 
+class ViralPoint(BaseModel):
+    date: str
+    views: int
+    growth_rate: float
+    baseline_avg: float
+    multiplier: float
+    is_recent: bool
+    title: str
+    tip: str
+
+
 class AnalyticsResponse(BaseModel):
     creator_id: str
     period_days: int
@@ -56,3 +67,4 @@ class AnalyticsResponse(BaseModel):
     retention_rates: List[RetentionRate]
     fan_profile: FanProfile
     top_videos: List[VideoStats]
+    viral_points: List[ViralPoint]

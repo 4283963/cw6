@@ -32,6 +32,10 @@
     <div v-if="componentError" class="warn-banner">
       {{ componentError }}
     </div>
+    <div v-if="recentViralBanner" class="viral-banner">
+      <span class="viral-fire">🔥</span>
+      <span>{{ recentViralBanner }}</span>
+    </div>
 
     <main v-if="analyticsData && !loading" class="main-content">
       <section class="stats-section">
@@ -51,7 +55,7 @@
               <div class="empty-icon">📭</div>
               <p>暂无播放数据，发布第一条视频后即可查看趋势</p>
             </div>
-            <PlayTrendChart v-else :daily-stats="safeDailyStats" />
+            <PlayTrendChart v-else :daily-stats="safeDailyStats" :viral-points="safeViralPoints" />
           </div>
         </div>
 
@@ -199,6 +203,16 @@ export default {
       const v = Number(this.analyticsData?.avg_engagement_rate)
       return Number.isFinite(v) ? v : 0
     },
+    safeViralPoints() {
+      const arr = this.analyticsData?.viral_points
+      return Array.isArray(arr) ? arr : []
+    },
+    recentViralBanner() {
+      const recent = this.safeViralPoints.filter((p) => p && p.is_recent)
+      if (recent.length === 0) return null
+      const dates = [...new Set(recent.map((p) => p.date).filter(Boolean))]
+      return `发现 ${recent.length} 个近期爆款点（${dates.join('、')}），增速超过历史平均3倍！快去评论区互动抓住流量窗口`
+    },
   },
   mounted() {
     this.fetchAnalytics()
@@ -259,6 +273,7 @@ export default {
           heatmap_data: [],
         },
         top_videos: [],
+        viral_points: [],
       }
     },
   },
@@ -456,6 +471,49 @@ export default {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+.viral-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 14px 20px;
+  background: linear-gradient(90deg, #fff1f0 0%, #ffccc7 50%, #fff2e8 100%);
+  border: 2px solid #ff4d4f;
+  border-radius: 10px;
+  color: #5c0011;
+  font-weight: 600;
+  font-size: 14px;
+  box-shadow: 0 0 0 rgba(255, 77, 79, 0.2);
+  animation: viral-banner-pulse 1.6s ease-in-out infinite;
+}
+
+.viral-fire {
+  font-size: 22px;
+  animation: fire-jump 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes viral-banner-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 rgba(255, 77, 79, 0.15);
+    border-color: #ff4d4f;
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(255, 77, 79, 0.45);
+    border-color: #ff1f1f;
+  }
+}
+
+@keyframes fire-jump {
+  from {
+    transform: scale(1) rotate(-5deg) translateY(0);
+    filter: brightness(1);
+  }
+  to {
+    transform: scale(1.3) rotate(5deg) translateY(-2px);
+    filter: brightness(1.4);
   }
 }
 

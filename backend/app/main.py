@@ -47,6 +47,7 @@ def _build_fallback_response(creator_id: str, days: int, error_msg: Optional[str
             "heatmap_data": [],
         },
         "top_videos": [],
+        "viral_points": [],
     }
 
 

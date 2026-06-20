@@ -15,6 +15,7 @@ from .models import (
     RegionData,
     FanProfile,
     AnalyticsResponse,
+    ViralPoint,
 )
 
 
@@ -214,6 +215,87 @@ def _build_heatmap_matrix(age_df: pd.DataFrame, region_df: pd.DataFrame) -> List
     return heatmap_data
 
 
+def detect_viral_points(video_df: pd.DataFrame, threshold_multiplier: float = 3.0,
+                       min_abs_growth: float = 500.0, recent_days: int = 2) -> List[ViralPoint]:
+    viral_points: List[ViralPoint] = []
+    if video_df is None or video_df.empty:
+        return viral_points
+    required_cols = {"date", "views"}
+    if not required_cols.issubset(video_df.columns):
+        return viral_points
+    if len(video_df) < 4:
+        return viral_points
+
+    try:
+        views = video_df["views"].fillna(0).astype(float).values
+        dates = video_df["date"].astype(str).values
+    except (ValueError, TypeError, KeyError):
+        return viral_points
+
+    if np.all(views <= 0):
+        return viral_points
+
+    growth = np.zeros_like(views, dtype=float)
+    growth[1:] = np.diff(views)
+    for i in range(1, len(growth)):
+        if growth[i] < 0:
+            growth[i] = 0.0
+
+    warmup = min(2, max(0, len(views) - 3))
+    if warmup >= len(views) - 1:
+        return viral_points
+
+    historical = growth[warmup:]
+    valid_history = historical[historical > 0]
+    if len(valid_history) == 0:
+        baseline_avg = max(min_abs_growth, np.mean(views[views > 0]) * 0.05 if np.any(views > 0) else min_abs_growth)
+    else:
+        baseline_avg = float(np.mean(valid_history))
+        if baseline_avg < min_abs_growth * 0.5:
+            baseline_avg = min_abs_growth * 0.5
+
+    threshold = baseline_avg * threshold_multiplier
+    recent_cutoff = len(views) - recent_days
+
+    for i in range(warmup, len(views)):
+        daily_growth = float(growth[i])
+        if not np.isfinite(daily_growth):
+            continue
+        if daily_growth >= threshold and daily_growth >= min_abs_growth:
+            if baseline_avg > 0:
+                multiplier = round(daily_growth / baseline_avg, 2)
+            else:
+                multiplier = round(daily_growth / max(min_abs_growth, 1.0), 2)
+
+            is_recent = i >= recent_cutoff
+            current_views = int(views[i]) if np.isfinite(views[i]) else 0
+
+            if is_recent:
+                title = "🔥 近期爆款"
+                tip = (f"该日播放量增速 {int(daily_growth):,}，是历史平均增速 {int(baseline_avg):,} 的"
+                       f" {multiplier}倍！快去评论区与粉丝互动吧~")
+            else:
+                title = "🔥 爆款点"
+                tip = (f"该日播放量增速 {int(daily_growth):,}，是历史平均增速 {int(baseline_avg):,} 的"
+                       f" {multiplier}倍")
+
+            try:
+                viral_points.append(ViralPoint(
+                    date=str(dates[i]),
+                    views=current_views,
+                    growth_rate=round(daily_growth, 2),
+                    baseline_avg=round(baseline_avg, 2),
+                    multiplier=float(multiplier),
+                    is_recent=bool(is_recent),
+                    title=title,
+                    tip=tip,
+                ))
+            except (ValueError, TypeError):
+                continue
+
+    return viral_points
+
+
 def build_video_stats(video_list_df: pd.DataFrame) -> List[VideoStats]:
     videos = []
     if video_list_df is None or video_list_df.empty:
@@ -250,6 +332,7 @@ def get_full_analytics(creator_id: str, days: int = 30) -> AnalyticsResponse:
     total_views, total_likes, total_comments, avg_engagement = calculate_engagement_metrics(video_df)
     fan_profile = calculate_fan_profile(age_df, region_df)
     top_videos = build_video_stats(video_list_df)
+    viral_points = detect_viral_points(video_df)
 
     end_date = datetime.now().date()
     start_date = end_date - timedelta(days=days - 1)
@@ -280,4 +363,5 @@ def get_full_analytics(creator_id: str, days: int = 30) -> AnalyticsResponse:
         retention_rates=retention_rates,
         fan_profile=fan_profile,
         top_videos=top_videos,
+        viral_points=viral_points,
     )
